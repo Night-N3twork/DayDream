@@ -17,6 +17,7 @@ import {
 import { SearchEngineRegistry, type SearchEngine } from "@apis/searchEngines";
 import { resolvePath } from "@utils/basepath";
 import { persistHomePage } from "./homeSettings";
+import { generateServerFromSettings } from "@utils/endpointClient";
 const settingsAPI = new SettingsAPI();
 const eventsAPI = new EventSystem();
 import { createIcons, icons } from "lucide";
@@ -268,10 +269,11 @@ async function initializeWispSelect() {
   wispSelect.appendChild(generatedOption);
 
   const savedWisp = (await settingsAPI.getItem("wisp")) || "auto";
+  let generationAbort: AbortController | undefined;
 
   const isGeneratedWisp =
     typeof savedWisp === "string" &&
-    savedWisp.includes("nightwisp");
+    (savedWisp.includes("nightwisp") || savedWisp.includes(".net.dino.icu/"));
   const isCustomWisp =
     savedWisp !== "auto" &&
     !isGeneratedWisp &&
@@ -291,6 +293,7 @@ async function initializeWispSelect() {
   }
 
   wispSelect.addEventListener("change", async () => {
+    generationAbort?.abort();
     if (wispSelect.value === "custom") {
       if (customInput) {
         customInput.classList.remove("hidden");
@@ -323,6 +326,7 @@ async function initializeWispSelect() {
 
   if (useCustomBtn) {
     useCustomBtn.addEventListener("click", () => {
+      generationAbort?.abort();
       wispSelect.value = "custom";
       if (customInput) {
         customInput.classList.remove("hidden");
@@ -336,6 +340,7 @@ async function initializeWispSelect() {
 
   if (saveCustomBtn) {
     saveCustomBtn.addEventListener("click", async () => {
+      generationAbort?.abort();
       if (customSetting && customSetting.value.trim()) {
         await settingsAPI.setItem("wisp", customSetting.value.trim());
         console.log("Custom WISP server saved:", customSetting.value.trim());
@@ -364,37 +369,37 @@ async function initializeWispSelect() {
 
   if (generateBtn) {
     generateBtn.addEventListener("click", async () => {
-      const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
-      const length = 16 + Math.floor(Math.random() * 17);
-      let subdomain = "";
-      for (let i = 0; i < length; i++) {
-        subdomain += chars[Math.floor(Math.random() * chars.length)];
-      }
-      const newWisp = `wss://${subdomain}.nightwisp.me.cdn.cloudflare.net/wisp/`;
+      if ((generateBtn as HTMLButtonElement).disabled) return;
+      generationAbort = new AbortController();
+      await generateServerFromSettings(
+        generateBtn as HTMLButtonElement,
+        async newWisp => {
+          await settingsAPI.setItem("wisp", newWisp);
+          console.log("Generated WISP server:", newWisp);
 
-      await settingsAPI.setItem("wisp", newWisp);
-      console.log("Generated WISP server:", newWisp);
+          generatedOption.value = newWisp;
+          generatedOption.classList.remove("hidden");
+          wispSelect.value = newWisp;
 
-      generatedOption.value = newWisp;
-      generatedOption.classList.remove("hidden");
-      wispSelect.value = newWisp;
+          if (customInput) {
+            customInput.classList.add("hidden");
+          }
+          if (useCustomBtn) {
+            useCustomBtn.classList.remove("hidden");
+          }
 
-      if (customInput) {
-        customInput.classList.add("hidden");
-      }
-      if (useCustomBtn) {
-        useCustomBtn.classList.remove("hidden");
-      }
-
-      try {
-        const parentProxy = (window.parent as any).proxy;
-        if (parentProxy && typeof parentProxy.swapWispServer === "function") {
-          await parentProxy.swapWispServer(newWisp);
-        }
-      } catch (e) {
-        console.error("Failed to update parent proxy transports:", e);
-        location.reload();
-      }
+          try {
+            const parentProxy = (window.parent as any).proxy;
+            if (parentProxy && typeof parentProxy.swapWispServer === "function") {
+              await parentProxy.swapWispServer(newWisp);
+            }
+          } catch (e) {
+            console.error("Failed to update parent proxy transports:", e);
+            location.reload();
+          }
+        },
+        generationAbort.signal
+      );
     });
   }
 }

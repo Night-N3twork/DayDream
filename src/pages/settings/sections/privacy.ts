@@ -7,6 +7,7 @@ import { openSwitcherDropdown } from "../components/profileSwitcher";
 import { openModal } from "../components/modal";
 import { getEventsAPI, getProxy, getSettingsAPI, getHost } from "../data/host";
 import type { SectionContext } from "./types";
+import { generateServerFromSettings } from "@utils/endpointClient";
 
 export async function render(container: HTMLElement, ctx: SectionContext): Promise<void> {
   container.innerHTML = "";
@@ -306,21 +307,11 @@ function getDefaultWispUrl(): string {
   return `${proto}://${location.host}/wisp/`;
 }
 
-function generateRandomNightWisp(): string {
-  const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
-  const length = 16 + Math.floor(Math.random() * 17);
-  let subdomain = "";
-  for (let i = 0; i < length; i++) {
-    subdomain += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return `wss://${subdomain}.nightwisp.me.cdn.cloudflare.net/wisp/`;
-}
-
 function isGeneratedWispUrl(url: string): boolean {
   // Match on the protected "nightwisp" token (survives the byte-scrub). A
   // regex embedding the escaped `\/wisp\/` would have its `wisp` scrubbed and
   // never match the (protected) real URL.
-  return url.includes("nightwisp");
+  return url.includes("nightwisp") || url.includes(".net.dino.icu/");
 }
 
 function renderNetwork(container: HTMLElement) {
@@ -390,7 +381,7 @@ function renderNetwork(container: HTMLElement) {
       const generateBtn = document.createElement("button");
       generateBtn.className = "settings-button ghost";
       generateBtn.textContent = "Generate";
-      generateBtn.title = "Generate a random Night-WISP server URL";
+      generateBtn.title = "Find a reachable server";
 
       const customInput = document.createElement("input");
       customInput.type = "text";
@@ -487,6 +478,7 @@ function renderNetwork(container: HTMLElement) {
       }
 
       let savedWisp = "";
+      let generationAbort: AbortController | undefined;
       try {
         savedWisp = (await api.getItem<string>("wisp")) ?? "";
       } catch { /* ignore */ }
@@ -501,6 +493,7 @@ function renderNetwork(container: HTMLElement) {
       presetBtn.textContent = resolveLabel(savedWisp);
 
       const enterCustomMode = (seed?: string) => {
+        generationAbort?.abort();
         presetBtn.style.display = "none";
         generateBtn.style.display = "none";
         customInput.style.display = "";
@@ -518,6 +511,7 @@ function renderNetwork(container: HTMLElement) {
       };
 
       const commitWisp = async (raw: string, opts: { skipSwap?: boolean } = {}) => {
+        generationAbort?.abort();
         const value = raw.trim();
         try {
           if (!value || value === "auto") {
@@ -575,9 +569,12 @@ function renderNetwork(container: HTMLElement) {
       });
 
       generateBtn.addEventListener("click", async () => {
-        const newWisp = generateRandomNightWisp();
-        await commitWisp(newWisp);
-        showInlineNotice(`Generated WISP: ${newWisp}`);
+        if (generateBtn.disabled) return;
+        generationAbort = new AbortController();
+        await generateServerFromSettings(generateBtn, async newWisp => {
+          await commitWisp(newWisp);
+          showInlineNotice(`Generated WISP: ${newWisp}`);
+        }, generationAbort.signal);
       });
 
       saveBtn.addEventListener("click", async () => {

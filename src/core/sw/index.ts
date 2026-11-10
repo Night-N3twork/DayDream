@@ -26,6 +26,7 @@ import {
 	shouldRestoreRequest
 } from '@core/sw/req';
 import { WispManager } from '@core/sw/wisp';
+import { handleEndpointRequest } from '@core/sw/endpointBridge';
 import {
 	applySwDnrUpdate,
 	evaluateSwLevelRules,
@@ -105,6 +106,12 @@ class DDXWorker {
 	 * shared module — no IPC, no SharedWorker, no BareMux.
 	 */
 	private async getTransport() {
+		if (
+			await this.settings.getItem('transports') !== 'pulsar' &&
+			!await this.wispManager.ensureWisp()
+		) {
+			throw new Error('No reachable Wisp endpoint');
+		}
 		const cfg = await resolveTransportConfig(this.settings, () =>
 			this.wispManager.computeWispUrl()
 		);
@@ -239,8 +246,6 @@ class DDXWorker {
 		});
 		if (analyticsResponse) return analyticsResponse;
 
-		await this.wispManager.ensureWisp();
-
 		try {
 			const swResult = await evaluateSwLevelRules(event);
 			if (swResult) return swResult;
@@ -319,8 +324,9 @@ class DDXWorker {
 		return fetch(event.request);
 	}
 
-	async ensureWisp(): Promise<boolean> {
-		return this.wispManager.ensureWisp();
+	handleEndpointRequest(event: Parameters<typeof handleEndpointRequest>[0]): Promise<void> {
+		const scope = self as unknown as ServiceWorkerGlobalScope;
+		return handleEndpointRequest(event, scope.clients, scope.registration.scope, this.wispManager);
 	}
 
 	async primeCache(): Promise<void> {
@@ -339,7 +345,7 @@ swSelf.addEventListener('activate', (event: ExtendableEventLike) => {
 	console.log('[DDXWorker] Activating...');
 	// Each step is independently wrapped so a failure in primeCache
 	// (e.g. corrupt OPFS state from a previous build's interrupted
-	// write) doesn't prevent claim() or ensureWisp() from running.
+	// write) doesn't prevent claim() from completing.
 	// SettingsAPI self-heals corrupt files on the NEXT read, so even if
 	// this activate falls through, subsequent fetches will recover.
 	event.waitUntil(
@@ -356,14 +362,6 @@ swSelf.addEventListener('activate', (event: ExtendableEventLike) => {
 					);
 				})
 			)
-			.then(() =>
-				ddx.ensureWisp().catch(err => {
-					console.warn(
-						'[DDXWorker] ensureWisp failed (continuing):',
-						err
-					);
-				})
-			)
 	);
 });
 
@@ -372,6 +370,14 @@ swSelf.addEventListener('message', (event: MessageEventLike) => {
 	if (!data?.type) return;
 
 	switch (data.type) {
+		case 'resolve-generated-endpoint': {
+			const owned = event as MessageEventLike &
+				Parameters<typeof handleEndpointRequest>[0] &
+				{ waitUntil?: (promise: Promise<unknown>) => void };
+			const work = ddx.handleEndpointRequest(owned);
+			owned.waitUntil?.(work);
+			break;
+		}
 		case SW_DNR_UPDATE_MESSAGE_TYPE:
 			try {
 				applySwDnrUpdate(data as SwDnrUpdateMessage);

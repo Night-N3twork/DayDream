@@ -1,78 +1,47 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { autogenerateWispUrl } from './proxy';
-
-describe('autogenerateWispUrl', () => {
-	it('returns the first generated endpoint that pings online, using wss when secure', async () => {
-		const genBaseServerURL = vi
-			.fn()
-			.mockReturnValueOnce('offline.nightwisp.me.cdn.cloudflare.net/')
-			.mockReturnValueOnce('online.nightwisp.me.cdn.cloudflare.net/');
-		const wsPing = vi
-			.fn()
-			.mockResolvedValueOnce({ online: false, ping: 'N/A' })
-			.mockResolvedValueOnce({ online: true, ping: 42 });
-
-		const url = await autogenerateWispUrl({
-			genBaseServerURL,
-			wsPing,
-			secure: true,
-			attempts: 3
-		});
-
-		expect(url).toBe('wss://online.nightwisp.me.cdn.cloudflare.net/');
-		expect(genBaseServerURL).toHaveBeenCalledTimes(2);
-		expect(wsPing).toHaveBeenNthCalledWith(
-			1,
-			'wss://offline.nightwisp.me.cdn.cloudflare.net/'
-		);
+afterEach(() => vi.useRealTimers());
+it('normalizes one Cloudflare candidate to secure /wisp/ then checks fixed fallback', async () => {
+	const urls: string[] = [];
+	let generated = 0;
+	const result = await autogenerateWispUrl({
+		genBaseServerURL: () => {
+			generated++;
+			return 'ws://cf.example/';
+		},
+		secure: false,
+		wsPing: async url => {
+			urls.push(url);
+			return { online: urls.length === 2, ping: 0 };
+		}
 	});
-
-	it('uses ws:// when not secure', async () => {
-		const url = await autogenerateWispUrl({
-			genBaseServerURL: () => 'host.example/',
-			wsPing: async () => ({ online: true, ping: 1 }),
-			secure: false,
-			attempts: 1
-		});
-		expect(url).toBe('ws://host.example/');
+	expect(result).toBe('wss://TmlnaHROZXR3b3JrV2lucw.net.dino.icu/wisp/');
+	expect(urls).toEqual([
+		'wss://cf.example/wisp/',
+		'wss://TmlnaHROZXR3b3JrV2lucw.net.dino.icu/wisp/'
+	]);
+	expect(generated).toBe(1);
+});
+it('returns null on exhaustion without generating more Cloudflare candidates', async () => {
+	vi.useFakeTimers();
+	let count = 0;
+	const urls: string[] = [];
+	const result = autogenerateWispUrl({
+		genBaseServerURL: () => {
+			count++;
+			return 'cf.example/wisp/';
+		},
+		secure: true,
+		generateDino: () => 'wss://one.net.dino.icu/wisp/',
+		wsPing: async url => {
+			urls.push(url);
+			return { online: false, ping: 0 };
+		}
 	});
-
-	it('strips an existing scheme from the generated base', async () => {
-		const url = await autogenerateWispUrl({
-			genBaseServerURL: () => 'wss://host.example/',
-			wsPing: async () => ({ online: true, ping: 1 }),
-			secure: true,
-			attempts: 1
-		});
-		expect(url).toBe('wss://host.example/');
-	});
-
-	it('returns null after all attempts are offline and honors the attempt count', async () => {
-		const genBaseServerURL = vi
-			.fn()
-			.mockReturnValue('down.nightwisp.me.cdn.cloudflare.net/');
-		const wsPing = vi.fn().mockResolvedValue({ online: false, ping: 'N/A' });
-
-		const url = await autogenerateWispUrl({
-			genBaseServerURL,
-			wsPing,
-			secure: true,
-			attempts: 3
-		});
-
-		expect(url).toBeNull();
-		expect(genBaseServerURL).toHaveBeenCalledTimes(3);
-		expect(wsPing).toHaveBeenCalledTimes(3);
-	});
-
-	it('defaults to 3 attempts when none is provided', async () => {
-		const wsPing = vi.fn().mockResolvedValue({ online: false, ping: 'N/A' });
-		const url = await autogenerateWispUrl({
-			genBaseServerURL: () => 'x.nightwisp.me.cdn.cloudflare.net/',
-			wsPing,
-			secure: true
-		});
-		expect(url).toBeNull();
-		expect(wsPing).toHaveBeenCalledTimes(3);
-	});
+	await vi.advanceTimersByTimeAsync(130000);
+	expect(await result).toBeNull();
+	expect(count).toBe(1);
+	expect(new Set(urls.slice(2))).toEqual(
+		new Set(['wss://one.net.dino.icu/wisp/'])
+	);
 });

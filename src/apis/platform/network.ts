@@ -1,5 +1,6 @@
 import * as networkTypes from "@apis/platform/types";
 import { SettingsAPI } from "@apis/settings";
+import { probeEndpoint } from "@core/shared/endpoint-fallback";
 
 class NetworkAPI {
   private settings = new SettingsAPI();
@@ -47,29 +48,14 @@ class NetworkAPI {
 
   async wsPing(
     server: string,
+    options?: { signal: AbortSignal; timeoutMs: number },
   ): Promise<{ online: boolean; ping: number | string }> {
-    return new Promise((resolve) => {
-      const websocket = new WebSocket(server);
-      const startTime = Date.now();
-      websocket.addEventListener("open", () => {
-        const pingTime = Date.now() - startTime;
-        websocket.close();
-        resolve({ online: true, ping: pingTime });
-      });
-      websocket.addEventListener("message", () => {
-        const pingTime = Date.now() - startTime;
-        websocket.close();
-        resolve({ online: true, ping: pingTime });
-      });
-      websocket.addEventListener("error", () => {
-        websocket.close();
-        resolve({ online: false, ping: "N/A" });
-      });
-      setTimeout(() => {
-        websocket.close();
-        resolve({ online: false, ping: "N/A" });
-      }, 5000);
+    const start = Date.now();
+    const online = await probeEndpoint(server, {
+      signal: options?.signal ?? new AbortController().signal,
+      timeoutMs: Math.min(options?.timeoutMs ?? 5000, 5000),
     });
+    return { online, ping: online ? Date.now() - start : "N/A" };
   }
 }
 

@@ -29,6 +29,7 @@ import { defineLazyGlobal } from './boot/lazyGlobals';
 import { globals as __ddxGlobals, buildConfig } from '@core/shared/build-runtime';
 import { injectDaydreamAds } from '@apis/ads';
 import type * as ScramjetControllerModule from '@mercuryworkshop/scramjet-controller';
+import { createEndpointSelection } from '@utils/endpointClient';
 
 // Controller capture is deferred into the DOMContentLoaded handler below so
 // that any stale service worker (from a previous build with a different seed)
@@ -41,6 +42,7 @@ import type * as ScramjetControllerModule from '@mercuryworkshop/scramjet-contro
 let Controller: typeof ScramjetControllerModule.Controller | undefined;
 
 document.addEventListener('DOMContentLoaded', async () => {
+	const endpointSelection = createEndpointSelection(document);
 	const insideTerbium = typeof window !== 'undefined' && !!window.__terbium;
 	if (!insideTerbium) {
 		try {
@@ -216,7 +218,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 		Controller,
 		SW,
 		window.__scramjet$config,
-		window.__scramjet$flags
+		window.__scramjet$flags,
+		endpointSelection
 	);
 	window.proxy = proxy;
 
