@@ -8,6 +8,12 @@
  * The gate is User-Agent-based ONLY: Accept / Accept-Language headers are
  * deliberately proven irrelevant (curl with browser-identical Accept headers
  * still gets the decoy).
+ *
+ * The decoy asset lives at the CO-LOCATED build path dist/app/decoy/index.html
+ * (Vite copies public/decoy/ to dist/decoy/, then the ddx-colocate-app plugin
+ * moves it under dist/app/ — the same tree srv/router.ts reads at runtime).
+ * The stub/backup/restore below targets that path and preserves any
+ * pre-existing real decoy page: only what this test creates is deleted.
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import Fastify from "fastify";
@@ -17,12 +23,20 @@ import fs from "node:fs";
 import { router, wantsDecoy } from "../srv/router";
 
 const DIST_DIR = path.join(process.cwd(), "dist");
-const DECOY_DIR = path.join(DIST_DIR, "decoy");
+// Co-located layout: the built decoy ships under dist/app/ (ddx-colocate-app).
+const DECOY_DIR = path.join(DIST_DIR, "app", "decoy");
 const DECOY_FILE = path.join(DECOY_DIR, "index.html");
 
 const DECOY_MARKER = "DECOY-STUB-MARKER-note-length-trainer";
 // The real landing.html ships with this title; served to browsers unchanged.
 const APP_SHELL_MARKER = "<title>Dashboard</title>";
+// A stable string that exists ONLY in the real built decoy page (the stub has
+// no <h2> sections) — pins the integration against the actual shipped asset.
+const REAL_DECOY_MARKER = "<h2>What Note Length Means";
+
+const STUB_HTML =
+  `<!doctype html><html><head><title>Note Length Trainer</title></head>` +
+  `<body>${DECOY_MARKER}</body></html>`;
 
 const CURL_UA = "curl/8.5.0";
 const CHROME_UA =
@@ -30,9 +44,9 @@ const CHROME_UA =
 
 let app: FastifyInstance;
 let createdDecoyDir = false;
-// Preserve any pre-existing dist/decoy/index.html (e.g. the real one shipped by
-// a vite build): back it up before stubbing and restore it on cleanup, so the
-// test only ever deletes what it created.
+// Preserve any pre-existing dist/app/decoy/index.html (e.g. the real one
+// shipped by a vite build): back it up before stubbing and restore it on
+// cleanup, so the test only ever deletes what it created.
 let preExistingDecoy: string | null = null;
 
 beforeAll(async () => {
@@ -44,11 +58,7 @@ beforeAll(async () => {
     createdDecoyDir = true;
   }
   // Stub the decoy asset the router reads once at registration.
-  fs.writeFileSync(
-    DECOY_FILE,
-    `<!doctype html><html><head><title>Note Length Trainer</title></head>` +
-      `<body>${DECOY_MARKER}</body></html>`,
-  );
+  fs.writeFileSync(DECOY_FILE, STUB_HTML);
 
   app = Fastify();
   await app.register(router);
@@ -196,5 +206,42 @@ describe("decoy gate via fastify inject", () => {
       headers: { "user-agent": CURL_UA },
     });
     expect(res.statusCode).toBe(200);
+  });
+});
+
+describe("decoy integration with the real built tree", () => {
+  it("installs the hook from the REAL dist/app/decoy/index.html (no fail-open)", async ctx => {
+    if (preExistingDecoy === null) {
+      ctx.skip(
+        "dist/app/decoy/index.html not found — build the project first " +
+          "(./node_modules/.bin/vite build); real-asset integration skipped",
+      );
+    }
+    // The shared `app` registered against the STUB. Swap the real built decoy
+    // back in and register a FRESH router instance — the decoy asset is read
+    // once at registration — to prove the production path + file meet: a
+    // curl UA against / must get the REAL decoy content, not the app shell
+    // (which would mean the hook failed open).
+    fs.writeFileSync(DECOY_FILE, preExistingDecoy);
+    const probe = Fastify();
+    try {
+      await probe.register(router);
+      await probe.ready();
+      const res = await probe.inject({
+        method: "GET",
+        url: "/",
+        headers: { "user-agent": CURL_UA },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["content-type"]).toContain("text/html");
+      // Stable string unique to the real decoy page (the stub has no <h2>s).
+      expect(res.body).toContain(REAL_DECOY_MARKER);
+      expect(res.body).not.toContain(DECOY_MARKER);
+    } finally {
+      await probe.close();
+      // Restore the stub so the shared `app` and the afterAll semantics
+      // (restore pre-existing / delete what we created) stay consistent.
+      fs.writeFileSync(DECOY_FILE, STUB_HTML);
+    }
   });
 });

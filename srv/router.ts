@@ -64,7 +64,12 @@ function wantsDecoy(url: string, userAgent: string | undefined): boolean {
 async function router(fastify: FastifyInstance) {
   // Read the decoy asset ONCE at registration. If it is missing (e.g. a stale
   // build), log a warning once and serve normally — never throw.
-  const decoyPath = path.join(frontendPath, "decoy", "index.html");
+  //
+  // Path note: Vite copies public/decoy/ into dist/decoy/, but the
+  // ddx-colocate-app build plugin then moves every non-reserved dist-root
+  // entry under dist/app/ — so the shipped file is dist/app/decoy/index.html
+  // (the app is fully self-contained under dist/app/, same as the shell).
+  const decoyPath = path.join(frontendPath, "app", "decoy", "index.html");
   let decoyHtml: Buffer | null = null;
   try {
     decoyHtml = fs.readFileSync(decoyPath);
