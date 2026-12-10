@@ -353,3 +353,44 @@ git -C Space-v2 commit -m "chore: snapshot pending production-obfuscation work (
 - [ ] **Step 4: Root re-verification** — `npm test` at root; `npx vitest run tests/build/lightspeed-evasion.test.ts` on the Task 5 build.
 - [ ] **Step 5: Evidence notes** — append a short dated section to `docs/superpowers/plans/2026-12-10-lightspeed-evasion-hardening.md` (this file) recording: suites, builds, audit-gate outputs, marker-inventory numbers, and the explicit statement that no native vendor runs were performed.
 - [ ] **Step 6: Final commits** — root: `git add docs/superpowers/plans/2026-12-10-lightspeed-evasion-hardening.md && git commit -m "docs: lightspeed evasion hardening verification ledger"`; Space-v2: any remaining verification artifacts committed.
+
+---
+
+## 2026-12-10 verification
+
+Final verification run for Task 12 (both production modes, both audit gates, both suites).
+
+### Space-v2 production builds
+
+- `bun scripts/build.mjs server` → 5932 modules transformed; `[space:finalize] validated 407 files; final-byte manifest emitted`; `assertProductionTree` passed (throws on failure). Log: `/tmp/opencode/space-task12-server-build.log`.
+- `bun scripts/build.mjs static` → 5932 modules transformed; `[space:finalize] validated 407 files; final-byte manifest emitted`; `assertProductionTree` passed. Log: `/tmp/opencode/space-task12-static-build.log`.
+- No dedicated "LIGHTSPEED allocations" log line exists in the pipeline; the allocations are evidenced by the seeded token-named assets in `dist/assets/` (`k1yyi6ng-`, `u1p7g6a4-`, `a0x1uis9-`, `x1i6rzzd-`, `j0iua7a0-`, `y034gtvy-`, `t17kvl2w-`, `f0ijsf0m-`), and by the gate's fern-asset-naming rule passing.
+
+### Space-v2 audit gate (fresh static dist, last written)
+
+- `npx vitest run tests/build/lightspeed-audit.test.ts tests/build/lightspeed-evasion.test.ts` → 2 files / 23 tests passed.
+- Direct `auditDistTree('dist')` report: **0 violations**; reserved `setTransport(`/`setTransports(` uses: 5; below-T13-branch (counted, not violations): 1 (`[fern-inline] assets/night-login.cdn-*: data-theme`); **allowed hits: 2** — the scoped epoxy glue allowlist (`[baremux-code] ep/index.js` and `ep/index.mjs`, both `epoxyclient_new(addHeapObject(transport`).
+
+### Space-v2 inventory spot-checks (static dist)
+
+- `grep -rE "wisp:" dist/assets dist/*.html | wc -l` → **0**
+- `ls dist/assets | grep -E "^(main|vendor|ads|useLocalStorage|newtab)-"` → **empty**
+- `ls dist/decoy/index.html` → **present**
+
+### Space-v2 full suite
+
+- `npx vitest run` → **64 files / 435 tests, all passed** (baseline 379/0 from Task 6 + tests added in Tasks 7–11). No pre-existing failures remain.
+
+### Root (DayDream X) re-verification
+
+- `dist/app/decoy/index.html` present; `git log --oneline e2a03d3..HEAD` → empty (no source changes since the Task 5 build; Task 5 dist still current).
+- `npx vitest run tests/build/lightspeed-evasion.test.ts tests/decoy-gate.test.ts tests/wisp-keys.test.ts` → **3 files / 24 tests passed** (root audit gate green at 0 violations).
+
+### Native vendor runs
+
+No native vendor runs were performed; the user validates with external flag tools.
+
+### Commits
+
+- Root: ledger commit `docs: lightspeed evasion hardening verification ledger` (see git log).
+- Space-v2: no commit needed — working tree clean after Task 11 (`71f3b1a`); build artifacts (`dist/`) are gitignored and verification logs live outside the repo (`/tmp/opencode/`).
