@@ -22,7 +22,17 @@ it('built dist carries zero Lightspeed Helper detector hits', async ctx => {
 	}
 	const report = await auditDistTree(distDir);
 	// Any baremux-pattern hit kind other than setTransport( is already enforced
-	// as a violation inside auditDistTree; here we assert the full scrub.
-	expect(report.violations, formatAuditReport(report)).toEqual([]);
+	// as a violation inside auditDistTree; here we assert the full scrub. The
+	// gate FAILS (never downgrades to a skip) while the on-disk dist carries
+	// detector hits: it verifies dist/ freshness, and hits are EXPECTED until a
+	// fresh production build (npm run build) replaces stale pre-hardening output.
+	const message = [
+		'Lightspeed evasion gate: dist/ carries Lightspeed Helper detector hits.',
+		'Violations are EXPECTED until a fresh production build (npm run build):',
+		'this gate verifies dist/ freshness against the Lightspeed Helper',
+		'1.5.4.1796327826 detector patterns (docs/evasion-handoff-2026-12-09.md §7.1/T11).',
+		formatAuditReport(report)
+	].join('\n');
+	expect(report.violations, message).toEqual([]);
 	expect(Array.isArray(report.reserved)).toBe(true);
 });

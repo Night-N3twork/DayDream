@@ -110,6 +110,51 @@ test('T11 history-stash object literal is a violation', async () => {
 	}
 });
 
+test('wss: and data: literals in script text do not feed the URL detectors', async () => {
+	const dir = await makeDist();
+	try {
+		await writeDoc(dir, 'index.html', CLEAN_HTML);
+		await mkdir(join(dir, 'app', 'assets'), { recursive: true });
+		await writeFile(
+			join(dir, 'app', 'assets', 'chunk-deadbeef.js'),
+			'const socket = "wss://host.example/wisp/";const icon = "data:image/png;base64,AAAA";'
+		);
+		const report = await auditDistTree(dir);
+		// The load-bearing /wisp/ WebSocket path must not fire fern-source: a
+		// WebSocket endpoint is never a script source or frame src in §7.1's model.
+		expect(report.violations, JSON.stringify(report.violations)).toEqual(
+			[]
+		);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('script-text .src = assignments are iframe-scoped', async () => {
+	const dir = await makeDist();
+	try {
+		await writeDoc(
+			dir,
+			'index.html',
+			'<!doctype html><html><body><script>' +
+				'const icon = document.createElement("img"); icon.src = "data:image/png;base64,AAAA";' +
+				'const overlay = document.createElement("iframe"); overlay.src = "blob:https://x.example/y";' +
+				'theFrame.src = "data:text/html,hi";' +
+				'</script></body></html>'
+		);
+		const report = await auditDistTree(dir);
+		// img/icon assignments never fire; createElement("iframe") receivers and
+		// explicitly frame-named receivers do.
+		const scheme = report.violations.filter(
+			v => v.rule === 'iframe-scheme'
+		);
+		expect(scheme, JSON.stringify(report.violations)).toHaveLength(2);
+		expect(report.violations).toHaveLength(2);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
 test('blob: iframe src is a violation', async () => {
 	const dir = await makeDist();
 	try {

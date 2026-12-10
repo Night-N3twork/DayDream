@@ -242,12 +242,17 @@ function countMatches(pattern: RegExp, text: string): number {
 	return [...text.matchAll(global)].length;
 }
 
-// URL-shaped string literal: scheme://, protocol-relative //, or an absolute
-// path (/…), which is how bundled chunks reference same-origin resources.
+// Detector-visible URL string literal: an http(s) URL or a relative URL
+// (absolute path, protocol-relative //, or ./ ../ dotted form) — the shapes
+// the Helper actually collects as script sources / resources / frame srcs in
+// §7.1. WebSocket (wss:/ws:) and data: endpoints are never script sources or
+// frame srcs in that model, so they are excluded here; this keeps the
+// load-bearing /wisp/ WebSocket path from firing fern-source on a value the
+// Helper never sees.
 function looksLikeUrl(value: string): boolean {
 	return (
-		/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(value) ||
-		/^\/(?!\/)\S*$/i.test(value)
+		/^https?:\/\//i.test(value) ||
+		/^(?:\/\/|\/(?!\/)|\.{1,2}\/)\S*$/i.test(value)
 	);
 }
 
@@ -270,25 +275,48 @@ function inlineScripts(html: string): string[] {
 const JS_STRING_LITERAL =
 	/"((?:\\[\s\S]|[^\\"]){0,400})"|'((?:\\[\s\S]|[^\\']){0,400})'|`((?:\\[\s\S]|[^\\`]){0,400})`/g;
 const SRC_ASSIGNMENT =
-	/\.\s*src\s*=\s*(?:"((?:\\[\s\S]|[^\\"])*)"|'((?:\\[\s\S]|[^\\'])*)'|`((?:\\[\s\S]|[^\\`])*)`)/g;
+	/\.\s*src\s*=\s*(?:"((?:\\[\s\S]|[^\\"])*)"|'((?:\\[\s\S]|[^\\'])*)'|`((?:\\[\s\S]|[^\\`])*)`)/g; // receiver resolved by scriptIframeSrcs
 const SET_ITEM_CALL =
 	/\.setItem\(\s*(?:"((?:\\[\s\S]|[^\\"])*)"|'((?:\\[\s\S]|[^\\'])*)'|`((?:\\[\s\S]|[^\\`])*)`)/g;
 
-// iframe src values: <iframe>/<frame> src attributes in documents plus
-// `.src = "<literal>"` assignments in script text (report-only context, but
-// data:/blob:/?url= rules are violations per the handoff).
-function iframeSrcs(text: string, isDocument: boolean): string[] {
+// iframe/frame src values from <iframe>/<frame> TAG attributes in documents.
+// (Report-only context, but data:/blob:/?url= rules are violations per the
+// handoff.)
+function docIframeSrcs(html: string): string[] {
 	const srcs: string[] = [];
-	if (isDocument) {
-		for (const tag of text.matchAll(/<(?:iframe|frame)\b[^>]*>/gi)) {
-			const src = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag[0]);
-			if (src) srcs.push(src[1] ?? src[2] ?? '');
-		}
-	}
-	for (const assignment of text.matchAll(SRC_ASSIGNMENT)) {
-		srcs.push(assignment[1] ?? assignment[2] ?? assignment[3] ?? '');
+	for (const tag of html.matchAll(/<(?:iframe|frame)\b[^>]*>/gi)) {
+		const src = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag[0]);
+		if (src) srcs.push(src[1] ?? src[2] ?? '');
 	}
 	return srcs.filter(Boolean);
+}
+
+// Script-text iframe srcs, scoped to iframe/frame receivers only. Vendored
+// code assigns data:image URIs to img/canvas/icon elements; those are not
+// iframes and must not fire the iframe rules. A `.src =` assignment counts
+// when the receiver is explicitly iframe/frame-named (el.iframe.src,
+// theFrame.src) or its base identifier was created via
+// createElement("iframe"/"frame") in the same text.
+function scriptIframeSrcs(text: string): string[] {
+	const created = new Set<string>();
+	for (const match of text.matchAll(
+		/([\w$]+)\s*=\s*[\w$.]*createElement\s*\(\s*['"](iframe|frame)['"]/gi
+	)) {
+		created.add(match[1]!);
+	}
+	const srcs: string[] = [];
+	for (const match of text.matchAll(SRC_ASSIGNMENT)) {
+		const before = text.slice(Math.max(0, match.index! - 140), match.index);
+		const receiver = /(?:^|[^\w$.])([\w$]+(?:\.[\w$]+)*)$/.exec(
+			before
+		)?.[1];
+		if (!receiver) continue;
+		const segments = receiver.split('.');
+		const base = segments[segments.length - 1]!;
+		if (/(?:iframe|frame)$/i.test(base) || created.has(segments[0]!))
+			srcs.push(match[1] ?? match[2] ?? match[3] ?? '');
+	}
+	return srcs;
 }
 
 // Storage surface: `.setItem(` calls whose first argument is a string literal.
@@ -441,7 +469,7 @@ export async function auditDistTree(dir: string): Promise<AuditReport> {
 	docPaths.forEach((path, index) => {
 		const html = docTexts[index];
 		if (html === null) return;
-		for (const src of iframeSrcs(html, true)) {
+		for (const src of docIframeSrcs(html)) {
 			if (/^(?:data:|blob:)/i.test(src))
 				violations.push({
 					rule: 'iframe-scheme',
@@ -457,7 +485,7 @@ export async function auditDistTree(dir: string): Promise<AuditReport> {
 		}
 	});
 	for (const { file, text } of scriptTexts) {
-		for (const src of iframeSrcs(text, false)) {
+		for (const src of scriptIframeSrcs(text)) {
 			if (/^(?:data:|blob:)/i.test(src))
 				violations.push({
 					rule: 'iframe-scheme',
