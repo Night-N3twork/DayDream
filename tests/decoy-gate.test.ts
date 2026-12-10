@@ -30,8 +30,15 @@ const CHROME_UA =
 
 let app: FastifyInstance;
 let createdDecoyDir = false;
+// Preserve any pre-existing dist/decoy/index.html (e.g. the real one shipped by
+// a vite build): back it up before stubbing and restore it on cleanup, so the
+// test only ever deletes what it created.
+let preExistingDecoy: string | null = null;
 
 beforeAll(async () => {
+  if (fs.existsSync(DECOY_FILE)) {
+    preExistingDecoy = fs.readFileSync(DECOY_FILE, "utf8");
+  }
   if (!fs.existsSync(DECOY_DIR)) {
     fs.mkdirSync(DECOY_DIR, { recursive: true });
     createdDecoyDir = true;
@@ -50,7 +57,12 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await app.close();
-  fs.rmSync(DECOY_FILE, { force: true });
+  if (preExistingDecoy !== null) {
+    // Restore the pre-existing decoy (e.g. dist's real decoy page).
+    fs.writeFileSync(DECOY_FILE, preExistingDecoy);
+  } else {
+    fs.rmSync(DECOY_FILE, { force: true });
+  }
   if (createdDecoyDir) fs.rmSync(DECOY_DIR, { recursive: true, force: true });
 });
 
