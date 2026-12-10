@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Note Length Trainer</title>
+  <meta name="description" content="Note Length Trainer is a free beginner music-theory practice page for learning note values, rests, and rhythm counting with worked examples and self-check exercises." />
+  <meta name="keywords" content="note length trainer, note values, music theory practice, rhythm counting, whole note, half note, quarter note, eighth note, rests, time signature, beginner music theory" />
+  <meta name="robots" content="index, follow" />
+  <link rel="icon" href="data:," />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="Note Length Trainer" />
+  <meta property="og:description" content="Practice note values, rests, and rhythm counting with clear worked examples and self-check exercises for beginner music theory." />
+  <meta property="og:site_name" content="Note Length Trainer" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Note Length Trainer" />
+  <meta name="twitter:description" content="Practice note values, rests, and rhythm counting with clear worked examples and self-check exercises for beginner music theory." />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "LearningResource",
+    "name": "Note Length Trainer",
+    "description": "A free beginner music-theory practice page for learning note values, rests, and rhythm counting with worked examples and self-check exercises.",
+    "learningResourceType": "Practice exercise",
+    "educationalLevel": "Beginner",
+    "teaches": "Note values, rests, and rhythm counting in common time signatures",
+    "inLanguage": "en",
+    "isAccessibleForFree": true,
+    "typicalAgeRange": "10-99",
+    "about": { "@type": "Thing", "name": "Music theory: note length and rhythm" }
+  }
+  </script>
+  <style>
+    :root {
+      --ink: #2b2a33;
+      --muted: #6b6a75;
+      --paper: #faf9f6;
+      --card: #ffffff;
+      --accent: #7a5c9e;
+      --accent-soft: #efe9f6;
+      --line: #e4e1ea;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: Georgia, "Times New Roman", serif;
+      color: var(--ink);
+      background: var(--paper);
+      line-height: 1.65;
+    }
+    header.masthead {
+      background: var(--accent);
+      color: #fff;
+      padding: 2.5rem 1.25rem 2rem;
+      text-align: center;
+    }
+    header.masthead h1 { font-size: 2.1rem; letter-spacing: 0.01em; }
+    header.masthead p { margin-top: 0.5rem; opacity: 0.92; font-style: italic; }
+    main { max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 3.5rem; }
+    section { margin-bottom: 2.5rem; }
+    h2 {
+      font-size: 1.35rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.35rem;
+      border-bottom: 2px solid var(--accent-soft);
+    }
+    h3 { font-size: 1.05rem; margin: 1.1rem 0 0.4rem; color: var(--accent); }
+    p { margin-bottom: 0.85rem; }
+    ul, ol { margin: 0 0 0.85rem 1.4rem; }
+    li { margin-bottom: 0.35rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 1.1rem 1.25rem;
+      margin: 0.9rem 0;
+    }
+    .note-name { font-weight: bold; color: var(--accent); }
+    table { border-collapse: collapse; width: 100%; margin: 0.9rem 0; background: var(--card); }
+    th, td { border: 1px solid var(--line); padding: 0.55rem 0.75rem; text-align: left; }
+    th { background: var(--accent-soft); font-family: inherit; }
+    .example {
+      background: var(--accent-soft);
+      border-left: 4px solid var(--accent);
+      padding: 0.8rem 1rem;
+      margin: 0.9rem 0;
+      font-size: 0.97rem;
+    }
+    .selfcheck ol { counter-reset: q; list-style: none; margin-left: 0; }
+    .selfcheck li::before { content: counter(q) ". "; counter-increment: q; font-weight: bold; color: var(--accent); }
+    .answer {
+      color: var(--muted);
+      font-size: 0.92rem;
+      font-style: italic;
+      margin-top: 0.6rem;
+    }
+    footer { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 1.5rem 1rem; border-top: 1px solid var(--line); }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <h1>Note Length Trainer</h1>
+    <p>Learn note values, rests, and steady counting — one beat at a time.</p>
+  </header>
+
+  <main>
+    <section>
+      <h2>What Note Length Means</h2>
+      <p>
+        Every written note carries two pieces of information: which pitch to sing or
+        play, and how long to hold it. The <em>length</em> of a note — often called its
+        <em>note value</em> or <em>duration</em> — is shown by the shape of the notehead,
+        the presence of a stem, and any flags or beams attached to it. Reading these
+        shapes fluently is one of the first skills every music student builds, because
+        rhythm is the skeleton that holds a melody together.
+      </p>
+      <p>
+        The trainer below walks through the six most common note values, shows how
+        they relate to each other by simple halving, and finishes with self-check
+        exercises you can complete with pencil and paper.
+      </p>
+    </section>
+
+    <section>
+      <h2>The Six Core Note Values</h2>
+      <table>
+        <thead>
+          <tr><th>Note</th><th>Beats (in 4/4)</th><th>How to count it</th><th>Look</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="note-name">Whole note</td><td>4</td><td>"one — two — three — four"</td><td>Hollow oval, no stem</td></tr>
+          <tr><td class="note-name">Half note</td><td>2</td><td>"one — two"</td><td>Hollow oval with stem</td></tr>
+          <tr><td class="note-name">Quarter note</td><td>1</td><td>"one"</td><td>Filled oval with stem</td></tr>
+          <tr><td class="note-name">Eighth note</td><td>1/2</td><td>"one-and"</td><td>Filled oval, one flag</td></tr>
+          <tr><td class="note-name">Sixteenth note</td><td>1/4</td><td>"one-e-and-a"</td><td>Filled oval, two flags</td></tr>
+          <tr><td class="note-name">Dotted half note</td><td>3</td><td>"one — two — three"</td><td>Hollow oval, stem, dot</td></tr>
+        </tbody>
+      </table>
+      <p>
+        The dot is a small but powerful symbol: it adds half of the note's original
+        value. A dotted half note (2 + 1) lasts three beats, and a dotted quarter
+        note (1 + ½) lasts one and a half beats.
+      </p>
+    </section>
+
+    <section>
+      <h2>Rests: Silence With a Length</h2>
+      <p>
+        Silence in music is measured just as precisely as sound. Every note value has
+        a matching rest that occupies the same number of beats:
+      </p>
+      <ul>
+        <li>A <strong>whole rest</strong> fills an entire measure of 4/4 and hangs below the fourth staff line.</li>
+        <li>A <strong>half rest</strong> spans two beats and sits on top of the third staff line.</li>
+        <li>A <strong>quarter rest</strong> marks one beat of silence and resembles a squiggled "z" stacked on a "c".</li>
+        <li><strong>Eighth and sixteenth rests</strong> use one or two hooks, mirroring the flags of their note equivalents.</li>
+      </ul>
+      <div class="example">
+        <strong>Worked example:</strong> In a 4/4 measure you might find a quarter
+        note, a quarter rest, and a half note. Count aloud: "one" (sound),
+        "two" (silence), "three — four" (held sound). The measure still totals
+        exactly four beats.
+      </div>
+    </section>
+
+    <section>
+      <h2>Counting With a Time Signature</h2>
+      <p>
+        The time signature at the start of a line of music is a fraction-like pair of
+        numbers. The <strong>top number</strong> tells you how many beats fill each
+        measure; the <strong>bottom number</strong> tells you which note value gets
+        one beat. In 4/4, four quarter notes fill a measure. In 3/4 — the meter of a
+        waltz — three quarter notes fill a measure. In 6/8, the beat shifts to the
+        dotted quarter, and six eighth notes fill the measure.
+      </p>
+      <div class="card">
+        <h3>Try this count-aloud pattern</h3>
+        <p>
+          Set a slow, steady pulse (about 60 beats per minute). On each pulse, speak
+          the subdivision: "one-and-two-and-three-and-four-and". Quarter notes land
+          on the numbers; eighth notes land on both the numbers and the "and"s. If
+          you can keep the "and"s evenly spaced, you are feeling eighth-note
+          subdivision correctly.
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Practice: Fill the Measure</h2>
+      <p>
+        Each puzzle below gives you some notes and rests. Work out what combination
+        completes the measure, then check your reasoning against the answer line.
+      </p>
+      <div class="selfcheck">
+        <ol>
+          <li>In 4/4, a measure contains a whole note and nothing else. How many beats of the measure does it cover?</li>
+          <li>In 4/4, a measure has two quarter notes and one half note. Is the measure complete?</li>
+          <li>In 3/4, a measure contains one dotted half note. Is that allowed?</li>
+          <li>In 4/4, a measure has one half rest, one quarter note, and one quarter rest. What is missing?</li>
+          <li>How many eighth notes equal the length of one dotted quarter note?</li>
+        </ol>
+        <p class="answer">
+          Answers: 1) All four beats. 2) Yes — 1 + 1 + 2 = 4. 3) Yes — a dotted half
+          fills all three beats of 3/4. 4) One more quarter note (2 + 1 + 1 = 4 only
+          with it). 5) Three eighth notes (1½ beats = 3 × ½).
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Common Beginner Mistakes</h2>
+      <ul>
+        <li><strong>Counting the dot twice.</strong> A dot adds half the original value, not the full value.</li>
+        <li><strong>Ignoring rests.</strong> Silence still occupies beats; skipping rests makes measures come up short.</li>
+        <li><strong>Rushing flags.</strong> Two flags mean a sixteenth note (a quarter of a beat), not an eighth.</li>
+        <li><strong>Changing tempo mid-measure.</strong> Keep the pulse steady; uneven counting is usually a tempo problem, not a reading problem.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Where to Go Next</h2>
+      <p>
+        Once the six core values feel automatic, add tuplets (three notes in the space
+        of two), syncopation (accents on the "and"s), and mixed meters like 5/4 and
+        7/8. Practicing fifteen minutes a day with a steady pulse will do more for
+        your reading than a single long session — consistency builds the internal
+        clock that sight-reading depends on.
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    <p>Note Length Trainer — a free self-study page for beginning musicians.</p>
+  </footer>
+</body>
+</html>
