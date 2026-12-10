@@ -163,7 +163,7 @@ const HISTORY_STASH =
 const SET_TRANSPORT = /setTransports?\s*\(/g;
 
 // advancedObfuscation thresholds (handoff §7.2 "Launcher shape / heuristics").
-// Applied to the TOP DOCUMENT's inline scripts only.
+// Applied to EVERY served top document's inline scripts (spec §3.4).
 const OBFUSCATION_COUNTERS: {
 	name: string;
 	threshold: number;
@@ -188,8 +188,8 @@ const OBFUSCATION_COUNTERS: {
 	}
 ];
 
-// Unique non-CDN external domains per top document must stay under 8
-// (handoff §7.2: advancedNetwork adds +15 at 8, +20 at 10, …).
+// Unique non-CDN external domains per served top document must stay under 8
+// (handoff §7.2: advancedNetwork adds +15 at 8, +20 at 10, …; spec §3.4).
 const MAX_EXTERNAL_DOMAINS = 7;
 
 // CDN exemption list for the domain budget (handoff §7.1 hints + §7.2
@@ -212,6 +212,55 @@ function isCdnDomain(host: string): boolean {
 			domain => normalized === domain || normalized.endsWith(`.${domain}`)
 		) || CDN_DOMAIN_EXTRA.test(normalized)
 	);
+}
+
+// Per-document gate: the advancedObfuscation counters (over the document's
+// inline scripts) plus the external-domain budget (over its src/href URL
+// attributes), applied to EVERY served top document in docPaths — spec §3.4:
+// "unique non-CDN external domains per top document". Violations carry the
+// document they came from.
+function auditTopDocument(html: string, file: string, violations: Violation[]) {
+	// advancedObfuscation counters: this document's inline scripts.
+	const inline = inlineScripts(html).join('\n');
+	for (const counter of OBFUSCATION_COUNTERS) {
+		const count = counter.unique
+			? new Set(
+					inline.match(
+						new RegExp(counter.pattern.source, counter.pattern.flags)
+					) ?? []
+				).size
+			: countMatches(counter.pattern, inline);
+		if (count >= counter.threshold)
+			violations.push({
+				rule: 'advanced-obfuscation',
+				file,
+				detail: `${counter.name}: ${count} (threshold ${counter.threshold - 1}+)`
+			});
+	}
+
+	// External-domain budget: unique non-CDN domains reachable from this
+	// document (script srcs, link hrefs, preconnects, iframe srcs).
+	const domains = new Set<string>();
+	for (const value of html.matchAll(
+		/\b(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi
+	)) {
+		const url = value[1] ?? value[2] ?? '';
+		const absolute = url.match(/^https?:\/\//i);
+		if (!absolute) continue;
+		try {
+			domains.add(new URL(url).hostname.toLowerCase());
+		} catch {
+			/* malformed URL literal: not a domain signal */
+		}
+	}
+	const external = [...domains].filter(host => !isCdnDomain(host));
+	if (external.length > MAX_EXTERNAL_DOMAINS) {
+		violations.push({
+			rule: 'external-domain-budget',
+			file,
+			detail: `${external.length} unique non-CDN external domains (budget ${MAX_EXTERNAL_DOMAINS}): ${external.join(', ')}`
+		});
+	}
 }
 
 // Strict URL detectors: any hit is a violation. Fern URL hits are aggregated
@@ -377,7 +426,9 @@ export async function auditDistTree(dir: string): Promise<AuditReport> {
 		join(dir, 'landing.html'),
 		join(dir, 'index.html')
 	].filter(Boolean);
-	const topDocText = await readFile(topDoc, 'utf8').catch(() => {
+	// The top document is REQUIRED (every other docPaths entry is optional);
+	// its text is consumed below through docTexts.
+	await readFile(topDoc, 'utf8').catch(() => {
 		throw new Error(
 			`Lightspeed audit: top document not found (expected app/index.html under ${dir})`
 		);
@@ -605,50 +656,14 @@ export async function auditDistTree(dir: string): Promise<AuditReport> {
 		}
 	}
 
-	// advancedObfuscation counters: TOP DOCUMENT inline scripts only.
-	const topInline = inlineScripts(topDocText).join('\n');
-	for (const counter of OBFUSCATION_COUNTERS) {
-		const count = counter.unique
-			? new Set(
-					topInline.match(
-						new RegExp(
-							counter.pattern.source,
-							counter.pattern.flags
-						)
-					) ?? []
-				).size
-			: countMatches(counter.pattern, topInline);
-		if (count >= counter.threshold)
-			violations.push({
-				rule: 'advanced-obfuscation',
-				file: rel(topDoc),
-				detail: `${counter.name}: ${count} (threshold ${counter.threshold - 1}+)`
-			});
-	}
-
-	// External-domain budget: unique non-CDN domains reachable from the TOP
-	// document (script srcs, link hrefs, preconnects, iframe srcs).
-	const domains = new Set<string>();
-	for (const value of topDocText.matchAll(
-		/\b(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi
-	)) {
-		const url = value[1] ?? value[2] ?? '';
-		const absolute = url.match(/^https?:\/\//i);
-		if (!absolute) continue;
-		try {
-			domains.add(new URL(url).hostname.toLowerCase());
-		} catch {
-			/* malformed URL literal: not a domain signal */
-		}
-	}
-	const external = [...domains].filter(host => !isCdnDomain(host));
-	if (external.length > MAX_EXTERNAL_DOMAINS) {
-		violations.push({
-			rule: 'external-domain-budget',
-			file: rel(topDoc),
-			detail: `${external.length} unique non-CDN external domains (budget ${MAX_EXTERNAL_DOMAINS}): ${external.join(', ')}`
-		});
-	}
+	// advancedObfuscation counters + external-domain budget: EVERY served top
+	// document in docPaths (the shell, landing.html and the dist-root
+	// index.html); violations carry the document they came from.
+	docPaths.forEach((path, index) => {
+		const html = docTexts[index];
+		if (html === null) return;
+		auditTopDocument(html, rel(path), violations);
+	});
 
 	return { violations, reserved, belowThreshold };
 }
