@@ -33,6 +33,9 @@ it('built dist carries zero Lightspeed Helper detector hits', async ctx => {
 		'1.5.4.1796327826 detector patterns (docs/evasion-handoff-2026-12-09.md §7.1/T11).',
 		formatAuditReport(report)
 	].join('\n');
+	// The dist scan legitimately takes ~90s on a full production tree
+	// (thousands of files, multi-MB vendor bundles × detector regexes), far
+	// above vitest's default 5s testTimeout — give it an explicit budget.
 	expect(report.violations, message).toEqual([]);
 	expect(Array.isArray(report.reserved)).toBe(true);
-});
+}, 300_000);
