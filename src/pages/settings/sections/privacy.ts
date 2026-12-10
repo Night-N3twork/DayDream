@@ -8,6 +8,7 @@ import { openModal } from "../components/modal";
 import { getEventsAPI, getProxy, getSettingsAPI, getHost } from "../data/host";
 import type { SectionContext } from "./types";
 import { generateServerFromSettings } from "@utils/endpointClient";
+import { WISP_CHANGED_EVENT } from "@core/shared/wisp-keys";
 
 export async function render(container: HTMLElement, ctx: SectionContext): Promise<void> {
   container.innerHTML = "";
@@ -530,7 +531,7 @@ function renderNetwork(container: HTMLElement) {
             }
           }
           presetBtn.textContent = resolveLabel(savedWisp);
-          try { getEventsAPI().emit("wisp:changed", null); } catch { /* ignore */ }
+          try { getEventsAPI().emit(WISP_CHANGED_EVENT, null); } catch { /* ignore */ }
         } catch (err) {
           console.warn("[settings/privacy/network] wisp save failed", err);
           showInlineNotice("Failed to save WISP server URL.", { kind: "error" });
@@ -658,7 +659,7 @@ function renderNetwork(container: HTMLElement) {
         } catch { /* ignore */ }
       };
       if (events) {
-        events.addEventListener("wisp:changed", onWispChanged as EventListener);
+        events.addEventListener(WISP_CHANGED_EVENT, onWispChanged as EventListener);
         events.addEventListener("proxyServer:changed", onProxyChanged as EventListener);
         // Best-effort cleanup: removed when the subpage container is replaced
         // on next navigation. We can't easily hook a destroy callback from

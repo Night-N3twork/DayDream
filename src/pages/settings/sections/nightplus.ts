@@ -6,6 +6,7 @@ import { showInlineNotice } from "../components/notice";
 import { openSwitcherDropdown } from "../components/profileSwitcher";
 import { getEventsAPI, getProxy, getSettingsAPI, getHost } from "../data/host";
 import { coverIdentity } from "@core/shared/build-runtime";
+import { WISP_CHANGED_EVENT } from "@core/shared/wisp-keys";
 import type { SectionContext } from "./types";
 
 interface NightPlusState {
@@ -359,7 +360,7 @@ async function openPremiumWispPicker(anchor: HTMLElement): Promise<void> {
         try {
           const proxy = await getProxy();
           await proxy.swapWispServer(s.url);
-          try { getEventsAPI().emit("wisp:changed", null); } catch { /* ignore */ }
+          try { getEventsAPI().emit(WISP_CHANGED_EVENT, null); } catch { /* ignore */ }
           showInlineNotice(`WISP switched to ${s.name || s.url}`);
         } catch (err) {
           showInlineNotice(

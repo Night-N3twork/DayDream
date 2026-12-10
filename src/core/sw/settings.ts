@@ -4,6 +4,11 @@ import {
 	StorageWorkerService,
 	type StorageFileSystem
 } from '@apis/data/storageWorkerService';
+import {
+	migrateWispKeys,
+	WISP_ENCODED_KEY,
+	WISP_KEY
+} from '@core/shared/wisp-keys';
 
 export interface StorageRequestExecutor {
 	execute(request: StorageWorkerRequest): Promise<unknown>;
@@ -56,26 +61,35 @@ export class ServiceWorkerSettings {
 	): Promise<boolean> {
 		return this.enqueue(async () => {
 			const active = () => !options.signal.aborted && options.isCurrent();
-			const previous = await this.execute('getItem', 'wisp');
+			// Carry wisp settings written by pre-constants builds over to
+			// the current keys before anything reads or writes them. Runs
+			// through the raw executor (this transaction already holds the
+			// queue) so the SW and the page share one key mapping.
+			await migrateWispKeys({
+				getItem: key => this.execute('getItem', key),
+				setItem: (key, value) => this.execute('setItem', key, value),
+				removeItem: key => this.execute('removeItem', key)
+			});
+			const previous = await this.execute('getItem', WISP_KEY);
 			if (!active() || previous !== options.expected) return false;
-			const encoded = await this.execute('getItem', 'wisp:encoded');
+			const encoded = await this.execute('getItem', WISP_ENCODED_KEY);
 			if (!active()) return false;
 			const restore = async () => {
 				await this.execute(
 					previous == null ? 'removeItem' : 'setItem',
-					'wisp',
+					WISP_KEY,
 					previous
 				);
 				await this.execute(
 					encoded == null ? 'removeItem' : 'setItem',
-					'wisp:encoded',
+					WISP_ENCODED_KEY,
 					encoded
 				);
 			};
 			try {
-				await this.execute('setItem', 'wisp', url);
+				await this.execute('setItem', WISP_KEY, url);
 				if (active())
-					await this.execute('setItem', 'wisp:encoded', false);
+					await this.execute('setItem', WISP_ENCODED_KEY, false);
 				if (active()) return true;
 			} catch (error) {
 				await restore();

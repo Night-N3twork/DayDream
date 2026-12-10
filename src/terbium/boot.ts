@@ -10,6 +10,8 @@
  * exactly as it would without this module.
  */
 
+import { WISP_KEY } from '@core/shared/wisp-keys';
+
 const TAG = '[terbium]';
 
 export interface ParentBridge {
@@ -89,7 +91,7 @@ async function primeWisp(bridge: ParentBridge): Promise<void> {
   try {
     const { SettingsAPI } = await import('@apis/settings');
     const settings = new SettingsAPI();
-    await settings.setItem('wisp', bridge.wispUrl);
+    await settings.setItem(WISP_KEY, bridge.wispUrl);
     console.log(TAG, 'wisp persisted to settings');
   } catch (err) {
     console.warn(TAG, 'failed to persist wisp to settings:', err);

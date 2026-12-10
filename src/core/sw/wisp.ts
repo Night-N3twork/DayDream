@@ -4,6 +4,7 @@ import {
 	type EndpointOptions,
 	type EndpointProgress
 } from '@core/shared/endpoint-fallback';
+import { WISP_ENCODED_KEY, WISP_KEY } from '@core/shared/wisp-keys';
 import type { GeneratedWispCommit } from './settings';
 
 interface WispSettings {
@@ -134,7 +135,7 @@ class WispManager {
 						};
 						active();
 						const current =
-							await this.settingsStore.getItem<string>('wisp');
+							await this.settingsStore.getItem<string>(WISP_KEY);
 						active();
 						// Page and worker settings are separate. A page's automatic
 						// request must not replace the worker's host/custom/local route.
@@ -250,8 +251,8 @@ class WispManager {
 			// settings — Terbium's Wisp takes precedence.
 			const override = this.hostOverride();
 			if (override) {
-				await this.settingsStore.setItem('wisp', override);
-				await this.settingsStore.setItem('wisp:encoded', false);
+				await this.settingsStore.setItem(WISP_KEY, override);
+				await this.settingsStore.setItem(WISP_ENCODED_KEY, false);
 				console.log(
 					`[DDXWorker] Using Terbium-provided WISP: ${override}`
 				);
@@ -261,7 +262,7 @@ class WispManager {
 			}
 
 			let wispUrl = this.usableWisp(
-				await this.settingsStore.getItem<string>('wisp')
+				await this.settingsStore.getItem<string>(WISP_KEY)
 			);
 			console.log(`[DDXWorker] ensureWisp: current value = ${wispUrl}`);
 
@@ -272,16 +273,16 @@ class WispManager {
 					// selection was awaiting its probe or publication transaction.
 					if (this.hostOverride()) return this.ensure();
 					return !!this.usableWisp(
-						await this.settingsStore.getItem<string>('wisp')
+						await this.settingsStore.getItem<string>(WISP_KEY)
 					);
 				}
 				const probe = await this.probeServer();
 
 				if (probe) {
 					wispUrl = probe.url;
-					await this.settingsStore.setItem('wisp', wispUrl);
+					await this.settingsStore.setItem(WISP_KEY, wispUrl);
 					await this.settingsStore.setItem(
-						'wisp:encoded',
+						WISP_ENCODED_KEY,
 						probe.encoded
 					);
 					console.log(

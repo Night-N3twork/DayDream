@@ -4,6 +4,7 @@ import type {
 	RawHeaders,
 	TransferrableResponse
 } from '@mercuryworkshop/proxy-transports';
+import { WISP_KEY } from '@core/shared/wisp-keys';
 
 interface TransportSettings {
 	getItem<T>(key: string): Promise<T | null>;
@@ -28,7 +29,7 @@ export interface BuiltTransport {
 type TransportCtor = new (opts: Record<string, unknown>) => ProxyTransport;
 
 const TRANSPORT_OPTS: Record<TransportKind, readonly (keyof TransportConfig)[]> = {
-	libcurl: ['wisp', 'proxy'],
+	libcurl: [WISP_KEY, 'proxy'],
 	pulsar: ['host', 'port']
 };
 
@@ -80,7 +81,7 @@ export async function resolveTransportConfig(
 		return cfg;
 	}
 
-	const savedWisp = await settings.getItem<string>('wisp');
+	const savedWisp = await settings.getItem<string>(WISP_KEY);
 	const wisp = savedWisp || (await defaultWisp());
 	const cfg: TransportConfig = { kind, wisp };
 
