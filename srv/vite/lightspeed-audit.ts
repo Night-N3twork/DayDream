@@ -26,9 +26,16 @@ export interface ReservedUse {
 	file: string;
 }
 
+export interface BelowThresholdHit {
+	rule: string;
+	file: string;
+	detail: string;
+}
+
 export interface AuditReport {
 	violations: Violation[];
 	reserved: ReservedUse[];
+	belowThreshold: BelowThresholdHit[];
 }
 
 // --- VERBATIM BEGIN: docs/evasion-handoff-2026-12-09.md §7.1 (Helper 1.5.4.1796327826) ---
@@ -141,6 +148,11 @@ const STORAGE = [
 ];
 // --- VERBATIM END ---
 
+// T13 branch anchors, taken from the verbatim FERN_SOURCE set above (never
+// re-spelled): the js.rev.iq/fern.best URL and the obfuscated-chunk scheme.
+const FERN_JS_REV_IQ = FERN_SOURCE[0]!; // /js\.rev\.iq\/fern\.best/i
+const FERN_CHUNK_SCHEME = FERN_SOURCE[9]!; // /\/[a-z0-9]{3,8}\/[a-z0-9]{3,8}\.all\.js(?:$|[?#])/i
+
 // --- VERBATIM BEGIN: docs/evasion-handoff-2026-12-09.md §T11 (NATIVE_HISTORY_STASH detector) ---
 const HISTORY_STASH =
 	/\bwindow\.__[A-Za-z][A-Za-z0-9]{1,15}\s*=\s*(?:window\.__[A-Za-z][A-Za-z0-9]{1,15}\s*\|\|\s*)?\{\s*[A-Za-z_$][\w$]*\s*:\s*history\.(?:pushState\s*,\s*[A-Za-z_$][\w$]*\s*:\s*history\.replaceState|replaceState\s*,\s*[A-Za-z_$][\w$]*\s*:\s*history\.pushState)\s*\}/;
@@ -202,16 +214,18 @@ function isCdnDomain(host: string): boolean {
 	);
 }
 
+// Strict URL detectors: any hit is a violation. Fern URL hits are aggregated
+// against the T13 scoring branches instead (see FERN_BRANCHES below).
 const URL_DETECTORS: { rule: string; patterns: RegExp[] }[] = [
-	{ rule: 'fern-source', patterns: FERN_SOURCE },
 	{ rule: 'scramjet-url', patterns: SCRAMJET_URL },
 	{ rule: 'baremux-url', patterns: BARE_URL },
 	{ rule: 'rammerhead-url', patterns: RAM_URL },
 	{ rule: 'uv-url', patterns: UV_URL }
 ];
 
+// Strict code detectors: any hit is a violation. Fern inline hits are
+// aggregated against the T13 scoring branches instead (see FERN_BRANCHES below).
 const CODE_DETECTORS: { rule: string; patterns: RegExp[] }[] = [
-	{ rule: 'fern-inline', patterns: FERN_INLINE },
 	{ rule: 'scramjet-code', patterns: SCRAMJET_CODE },
 	// setTransport( is reserved (counted, not a violation) — it is the one
 	// baremux pattern kind the served documents are allowed to contain.
@@ -296,13 +310,25 @@ function docIframeSrcs(html: string): string[] {
 // iframes and must not fire the iframe rules. A `.src =` assignment counts
 // when the receiver is explicitly iframe/frame-named (el.iframe.src,
 // theFrame.src) or its base identifier was created via
-// createElement("iframe"/"frame") in the same text.
+// createElement("iframe"/"frame") in the same text — UNLESS the receiver
+// variable is locally initialized from `new Image(`, which marks it as an
+// image/canvas probe regardless of its name.
 function scriptIframeSrcs(text: string): string[] {
 	const created = new Set<string>();
 	for (const match of text.matchAll(
 		/([\w$]+)\s*=\s*[\w$.]*createElement\s*\(\s*['"](iframe|frame)['"]/gi
 	)) {
 		created.add(match[1]!);
+	}
+	// new Image( initialization: declaration keyword optional so minified
+	// `r=new Image` assignments are caught as well as const/let/var forms; the
+	// constructor call's parentheses are optional too (minified code emits
+	// `new Image;`), with a word boundary so `new Images` cannot match.
+	const imageReceivers = new Set<string>();
+	for (const match of text.matchAll(
+		/(?:\b(?:const|let|var)\s+)?([\w$]+)\s*=\s*new\s+Image\b/g
+	)) {
+		imageReceivers.add(match[1]!);
 	}
 	const srcs: string[] = [];
 	for (const match of text.matchAll(SRC_ASSIGNMENT)) {
@@ -313,6 +339,7 @@ function scriptIframeSrcs(text: string): string[] {
 		if (!receiver) continue;
 		const segments = receiver.split('.');
 		const base = segments[segments.length - 1]!;
+		if (imageReceivers.has(segments[0]!)) continue;
 		if (/(?:iframe|frame)$/i.test(base) || created.has(segments[0]!))
 			srcs.push(match[1] ?? match[2] ?? match[3] ?? '');
 	}
@@ -341,6 +368,7 @@ export async function auditDistTree(dir: string): Promise<AuditReport> {
 
 	const violations: Violation[] = [];
 	const reserved: ReservedUse[] = [];
+	const belowThreshold: BelowThresholdHit[] = [];
 	const rel = (path: string) => relative(dir, path);
 
 	const topDoc = join(dir, 'app', 'index.html');
@@ -430,6 +458,82 @@ export async function auditDistTree(dir: string): Promise<AuditReport> {
 					});
 			}
 		}
+	}
+
+	// Fern (T13 branch scoring) — docs/evasion-handoff-2026-12-09.md §T13.
+	// The Helper's `detectScriptFingerprints` only scores Fern when the counts
+	// cross one of its branches; a lone source URL scores 0. Below-branch hits
+	// are recorded in `belowThreshold` (counted, visible, NOT violations).
+	// Signals count DISTINCT pattern matches (a pattern hitting the same value
+	// twice counts once); fern-source hits are deduped per (pattern, value),
+	// fern-inline hits per (pattern, matched text) across the audited tree.
+	const fernSourceHits: { pattern: RegExp; file: string; value: string }[] =
+		[];
+	const fernInlineHits: { pattern: RegExp; file: string; hit: string }[] = [];
+	for (const { file, value } of urlValues) {
+		for (const pattern of FERN_SOURCE) {
+			if (!pattern.test(value)) continue;
+			const key = `${pattern.source}|${value}`;
+			if (
+				fernSourceHits.some(
+					hit => `${hit.pattern.source}|${hit.value}` === key
+				)
+			)
+				continue;
+			fernSourceHits.push({ pattern, file, value });
+		}
+	}
+	for (const { file, text } of scriptTexts) {
+		for (const pattern of FERN_INLINE) {
+			const hit = firstMatch(pattern, text);
+			if (hit === undefined) continue;
+			const key = `${pattern.source}|${hit}`;
+			if (
+				fernInlineHits.some(
+					entry => `${entry.pattern.source}|${entry.hit}` === key
+				)
+			)
+				continue;
+			fernInlineHits.push({ pattern, file, hit });
+		}
+	}
+	const sourceSignals = new Set(
+		fernSourceHits.map(hit => `${hit.pattern.source}|${hit.value}`)
+	).size;
+	const inlineSignals = new Set(
+		fernInlineHits.map(hit => `${hit.pattern.source}|${hit.hit}`)
+	).size;
+	const combinedSignals = sourceSignals + inlineSignals;
+	const strongAnchor = fernSourceHits.some(
+		hit =>
+			FERN_JS_REV_IQ.test(hit.value) || FERN_CHUNK_SCHEME.test(hit.value)
+	);
+	// T13 exact branches: +55 (source ≥ 3 AND inline ≥ 1), +50 (source ≥ 1 AND
+	// inline ≥ 3), +45 (source ≥ 3 AND a js.rev.iq/fern.best URL OR the
+	// obfuscated-chunk scheme matched, AND combined ≥ 4); otherwise 0.
+	const fernBranchCrossed =
+		(sourceSignals >= 3 && inlineSignals >= 1) ||
+		(sourceSignals >= 1 && inlineSignals >= 3) ||
+		(sourceSignals >= 3 && strongAnchor && combinedSignals >= 4);
+	if (fernBranchCrossed) {
+		violations.push({
+			rule: 'fern',
+			file: rel(topDoc),
+			detail: `T13 fern branch crossed: ${sourceSignals} distinct source signal(s), ${inlineSignals} distinct inline signal(s) across the audited tree`
+		});
+	} else {
+		for (const hit of fernSourceHits)
+			belowThreshold.push({
+				rule: 'fern-source',
+				file: hit.file,
+				detail: `/${hit.pattern.source}/ matched ${JSON.stringify(hit.value.slice(0, 140))}`
+			});
+		for (const hit of fernInlineHits)
+			belowThreshold.push({
+				rule: 'fern-inline',
+				file: hit.file,
+				detail: `/${hit.pattern.source}/ matched ${JSON.stringify(hit.hit.slice(0, 140))}`
+			});
 	}
 
 	// T11 history-stash detector, over all script text.
@@ -546,7 +650,7 @@ export async function auditDistTree(dir: string): Promise<AuditReport> {
 		});
 	}
 
-	return { violations, reserved };
+	return { violations, reserved, belowThreshold };
 }
 
 export function formatAuditReport(report: AuditReport): string {
@@ -568,6 +672,13 @@ export function formatAuditReport(report: AuditReport): string {
 		);
 		for (const entry of report.reserved)
 			lines.push(`  ${entry.count} × ${entry.file}`);
+	}
+	if (report.belowThreshold.length > 0) {
+		lines.push(
+			`Below T13 fern branch (counted, not violations): ${report.belowThreshold.length}`
+		);
+		for (const hit of report.belowThreshold)
+			lines.push(`  [${hit.rule}] ${hit.file}: ${hit.detail}`);
 	}
 	return lines.join('\n');
 }

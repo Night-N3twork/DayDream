@@ -58,7 +58,7 @@ test('clean tree yields zero violations and counts setTransport( into reserved',
 	}
 });
 
-test('Fern source pattern on a script src is a violation', async () => {
+test('a single fern source URL is below the T13 branch and lands in belowThreshold', async () => {
 	const dir = await makeDist();
 	try {
 		await writeDoc(
@@ -67,10 +67,75 @@ test('Fern source pattern on a script src is a violation', async () => {
 			'<!doctype html><html><body><script src="/assets/index-abc123.js"></script></body></html>'
 		);
 		const report = await auditDistTree(dir);
-		const hits = report.violations.filter(v => v.rule === 'fern-source');
-		expect(hits).toHaveLength(1);
-		expect(hits[0]!.file).toContain('app');
+		// T13: one matching source URL alone scores 0 — it must not be a violation.
+		expect(report.violations, JSON.stringify(report.violations)).toEqual(
+			[]
+		);
+		expect(report.belowThreshold).toHaveLength(1);
+		expect(report.belowThreshold[0]!.rule).toBe('fern-source');
+		expect(report.belowThreshold[0]!.file).toContain('app');
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('two fern-source hits plus one fern-inline hit stay below every T13 branch', async () => {
+	const dir = await makeDist();
+	try {
+		await writeDoc(
+			dir,
+			'index.html',
+			CLEAN_HTML.replace(
+				'<script>globalThis.boot=1;</script>',
+				'<script>const t = "data-theme";</script>'
+			)
+		);
+		await mkdir(join(dir, 'app', 'assets'), { recursive: true });
+		await writeFile(
+			join(dir, 'app', 'assets', 'chunk-deadbeef.js'),
+			'const a = "/wisp/";const b = "https://cdn.example.net/wisp/relay";'
+		);
+		const report = await auditDistTree(dir);
+		// 2 source signals + 1 inline signal crosses no T13 branch.
+		expect(report.violations, JSON.stringify(report.violations)).toEqual(
+			[]
+		);
+		expect(report.belowThreshold).toHaveLength(3);
+		expect(
+			report.belowThreshold.filter(h => h.rule === 'fern-source')
+		).toHaveLength(2);
+		expect(
+			report.belowThreshold.filter(h => h.rule === 'fern-inline')
+		).toHaveLength(1);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('three distinct fern-source hits plus one inline hit cross a T13 branch', async () => {
+	const dir = await makeDist();
+	try {
+		await writeDoc(
+			dir,
+			'index.html',
+			CLEAN_HTML.replace(
+				'<script>globalThis.boot=1;</script>',
+				'<script>const t = "data-theme";</script>'
+			)
+		);
+		await mkdir(join(dir, 'app', 'assets'), { recursive: true });
+		await writeFile(
+			join(dir, 'app', 'assets', 'chunk-deadbeef.js'),
+			'const a = "/assets/index-abc123.js";const b = "https://x.example/wisp/y";const c = "/cloaks/shield.png";'
+		);
+		const report = await auditDistTree(dir);
+		const fern = report.violations.filter(v => v.rule === 'fern');
+		expect(fern, JSON.stringify(report.violations)).toHaveLength(1);
+		expect(fern[0]!.detail).toContain('3');
 		expect(report.violations).toHaveLength(1);
+		expect(
+			report.belowThreshold.filter(h => h.rule.startsWith('fern'))
+		).toHaveLength(0);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
@@ -150,6 +215,32 @@ test('script-text .src = assignments are iframe-scoped', async () => {
 		);
 		expect(scheme, JSON.stringify(report.violations)).toHaveLength(2);
 		expect(report.violations).toHaveLength(2);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('new Image receivers are excluded from the iframe rules', async () => {
+	const dir = await makeDist();
+	try {
+		await writeDoc(
+			dir,
+			'index.html',
+			'<!doctype html><html><body><script>' +
+				'const img = new Image(); img.src = "data:image/gif;base64,AAAA";' +
+				'var icon = new Image; icon.src = "data:image/svg+xml;charset=utf-8,";' +
+				'const player = document.createElement("iframe"); player.src = "blob:https://x.example/y";' +
+				'</script></body></html>'
+		);
+		const report = await auditDistTree(dir);
+		// The Image receiver's data: assignment must not fire; the genuine
+		// createElement("iframe") receiver's blob: assignment must.
+		const scheme = report.violations.filter(
+			v => v.rule === 'iframe-scheme'
+		);
+		expect(scheme, JSON.stringify(report.violations)).toHaveLength(1);
+		expect(scheme[0]!.detail).toContain('blob:');
+		expect(report.violations).toHaveLength(1);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
@@ -271,9 +362,11 @@ test('landing.html and root index.html inside dist are scanned as documents', as
 			'<!doctype html><html><body><iframe src="data:text/html,hi"></iframe></body></html>'
 		);
 		const report = await auditDistTree(dir);
+		// landing.html's lone fern-source URL is below the T13 branch: visible in
+		// belowThreshold, not a violation. The root index.html data: iframe fires.
 		expect(
-			report.violations.some(
-				v => v.rule === 'fern-source' && v.file.endsWith('landing.html')
+			report.belowThreshold.some(
+				h => h.rule === 'fern-source' && h.file.endsWith('landing.html')
 			)
 		).toBe(true);
 		expect(
@@ -284,6 +377,7 @@ test('landing.html and root index.html inside dist are scanned as documents', as
 					!v.file.includes('app')
 			)
 		).toBe(true);
+		expect(report.violations).toHaveLength(1);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
