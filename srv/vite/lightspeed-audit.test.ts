@@ -1,0 +1,254 @@
+import { expect, test } from 'vitest';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { auditDistTree, formatAuditReport } from './lightspeed-audit';
+
+// Fixture trees mirror the served dist shape: <dir>/app/index.html is the top
+// document, everything .js/.mjs/.cjs under <dir> is a linked same-origin script.
+
+async function makeDist(): Promise<string> {
+	const dir = await mkdtemp(join(tmpdir(), 'lightspeed-audit-'));
+	await mkdir(join(dir, 'app'), { recursive: true });
+	return dir;
+}
+
+async function writeDoc(
+	dir: string,
+	name: string,
+	body: string
+): Promise<void> {
+	await writeFile(join(dir, 'app', name), body);
+}
+
+const CLEAN_HTML =
+	'<!doctype html><html><head><title>app</title></head><body><script>globalThis.boot=1;</script></body></html>';
+
+test('clean tree yields zero violations and counts setTransport( into reserved', async () => {
+	const dir = await makeDist();
+	try {
+		await writeDoc(dir, 'index.html', CLEAN_HTML);
+		await writeFile(
+			join(dir, 'app', 'sw.js'),
+			'self.setTransport("https://transport.example/socket");self.setTransport("https://transport.example/socket2");'
+		);
+		await mkdir(join(dir, 'app', 'assets'), { recursive: true });
+		await writeFile(
+			join(dir, 'app', 'assets', 'chunk-deadbeef.js'),
+			'export const boot=()=>client.setTransports([]);'
+		);
+		const report = await auditDistTree(dir);
+		expect(report.violations).toEqual([]);
+		const total = report.reserved.reduce(
+			(sum, entry) => sum + entry.count,
+			0
+		);
+		expect(total).toBe(3);
+		expect(
+			report.reserved.find(entry => entry.file.endsWith('sw.js'))?.count
+		).toBe(2);
+		expect(
+			report.reserved.find(entry =>
+				entry.file.endsWith('chunk-deadbeef.js')
+			)?.count
+		).toBe(1);
+		expect(formatAuditReport(report)).toContain('no violations');
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('Fern source pattern on a script src is a violation', async () => {
+	const dir = await makeDist();
+	try {
+		await writeDoc(
+			dir,
+			'index.html',
+			'<!doctype html><html><body><script src="/assets/index-abc123.js"></script></body></html>'
+		);
+		const report = await auditDistTree(dir);
+		const hits = report.violations.filter(v => v.rule === 'fern-source');
+		expect(hits).toHaveLength(1);
+		expect(hits[0]!.file).toContain('app');
+		expect(report.violations).toHaveLength(1);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('wisp: inline hit is a baremux-code violation', async () => {
+	const dir = await makeDist();
+	try {
+		await writeDoc(
+			dir,
+			'index.html',
+			'<!doctype html><html><body><script>const u = "wisp://host.example";</script></body></html>'
+		);
+		const report = await auditDistTree(dir);
+		const hits = report.violations.filter(v => v.rule === 'baremux-code');
+		expect(hits).toHaveLength(1);
+		expect(report.violations).toHaveLength(1);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('T11 history-stash object literal is a violation', async () => {
+	const dir = await makeDist();
+	try {
+		await writeDoc(
+			dir,
+			'index.html',
+			'<!doctype html><html><body><script>window.__nh = { ps: history.pushState, rs: history.replaceState };</script></body></html>'
+		);
+		const report = await auditDistTree(dir);
+		const hits = report.violations.filter(v => v.rule === 'history-stash');
+		expect(hits).toHaveLength(1);
+		expect(report.violations).toHaveLength(1);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('blob: iframe src is a violation', async () => {
+	const dir = await makeDist();
+	try {
+		await writeDoc(
+			dir,
+			'index.html',
+			'<!doctype html><html><body><iframe src="blob:https://example.example/xyz"></iframe></body></html>'
+		);
+		const report = await auditDistTree(dir);
+		const hits = report.violations.filter(v => v.rule === 'iframe-scheme');
+		expect(hits).toHaveLength(1);
+		expect(report.violations).toHaveLength(1);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('nine unique non-CDN external domains in the top document breach the budget', async () => {
+	const dir = await makeDist();
+	try {
+		const srcs = Array.from(
+			{ length: 9 },
+			(_, i) =>
+				`<script src="https://host${i}.example.net/app.js"></script>`
+		).join('');
+		await writeDoc(
+			dir,
+			'index.html',
+			`<!doctype html><html><body>${srcs}</body></html>`
+		);
+		const report = await auditDistTree(dir);
+		const hits = report.violations.filter(
+			v => v.rule === 'external-domain-budget'
+		);
+		expect(hits).toHaveLength(1);
+		expect(hits[0]!.detail).toContain('9');
+		expect(report.violations).toHaveLength(1);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('31 _0x variables in a top-document inline script breach the obfuscation counter', async () => {
+	const dir = await makeDist();
+	try {
+		const vars = Array.from(
+			{ length: 31 },
+			(_, i) => `const _0x${i.toString(16).padStart(2, '0')}=${i};`
+		).join('');
+		await writeDoc(
+			dir,
+			'index.html',
+			`<!doctype html><html><body><script>${vars}</script></body></html>`
+		);
+		const report = await auditDistTree(dir);
+		const hits = report.violations.filter(
+			v => v.rule === 'advanced-obfuscation'
+		);
+		expect(hits).toHaveLength(1);
+		expect(hits[0]!.detail).toContain('_0x');
+		expect(report.violations).toHaveLength(1);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('localStorage.setItem with a detector-prefixed key is a storage violation', async () => {
+	const dir = await makeDist();
+	try {
+		await writeDoc(
+			dir,
+			'index.html',
+			'<!doctype html><html><body><script>localStorage.setItem("scramjet-x", "1");</script></body></html>'
+		);
+		const report = await auditDistTree(dir);
+		const hits = report.violations.filter(v => v.rule === 'storage');
+		expect(hits).toHaveLength(1);
+		expect(hits[0]!.detail).toContain('scramjet-x');
+		expect(report.violations).toHaveLength(1);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('iframe URLs carrying ?url= parameters are violations', async () => {
+	const dir = await makeDist();
+	try {
+		await writeDoc(
+			dir,
+			'index.html',
+			'<!doctype html><html><body><iframe src="https://ads.example.net/frame?r=1&url=https%3A%2F%2Ftarget.example"></iframe></body></html>'
+		);
+		const report = await auditDistTree(dir);
+		const hits = report.violations.filter(
+			v => v.rule === 'iframe-url-param'
+		);
+		expect(hits).toHaveLength(1);
+		expect(report.violations).toHaveLength(1);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('landing.html and root index.html inside dist are scanned as documents', async () => {
+	const dir = await makeDist();
+	try {
+		await writeDoc(dir, 'index.html', CLEAN_HTML);
+		await writeFile(
+			join(dir, 'landing.html'),
+			'<!doctype html><html><body><script src="/assets/main-abc123.js"></script></body></html>'
+		);
+		await writeFile(
+			join(dir, 'index.html'),
+			'<!doctype html><html><body><iframe src="data:text/html,hi"></iframe></body></html>'
+		);
+		const report = await auditDistTree(dir);
+		expect(
+			report.violations.some(
+				v => v.rule === 'fern-source' && v.file.endsWith('landing.html')
+			)
+		).toBe(true);
+		expect(
+			report.violations.some(
+				v =>
+					v.rule === 'iframe-scheme' &&
+					v.file.endsWith('index.html') &&
+					!v.file.includes('app')
+			)
+		).toBe(true);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('missing top document throws instead of auditing an empty tree', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'lightspeed-audit-empty-'));
+	try {
+		await expect(auditDistTree(dir)).rejects.toThrow(/app\/index\.html/i);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
